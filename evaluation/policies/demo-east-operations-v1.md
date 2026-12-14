@@ -8,7 +8,7 @@ If no eligible caregiver has confirmed 60 minutes before the visit starts, notif
 
 ## Approval
 
-Only an agency coordinator or admin may approve a replacement caregiver. Recheck qualifications, availability, and schedule conflicts at approval time. A caregiver reply is an offer response, not an assignment.
+Only an agency coordinator may approve a replacement caregiver. Recheck qualifications, availability and schedule conflicts at approval time. The coordinator must finalize the assignment after the caregiver replies.
 
 ## Communication
 

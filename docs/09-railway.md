@@ -22,9 +22,9 @@ CARE_CHAT_MODEL=none
 CARE_EMBEDDING_MODEL=none
 ```
 
-Keep one API replica because guest sessions are stored in its memory. The browser session expires after 45 minutes of inactivity or can be lost when the API redeploys. The worker deletes expired fictional workspaces after four hours. The cap limits the number of workspaces that can exist at once. The shared sample stays read-only, and write routes require a private workspace cookie and its CSRF token. Background polling can keep the service awake and consume free usage credits.
+Keep one API replica because sessions are stored in its memory. The browser session expires after 45 minutes of inactivity or can be lost when the API redeploys. Invited members can sign in again until the fictional workspace expires after four hours. The worker then deletes its data. The cap limits simultaneous workspaces. The shared sample stays read-only. Write operations require a session, CSRF protection, and the appropriate agency role. Background polling can keep the service awake and consume free usage credits.
 
-Deploy the updated images before switching the variables. Test the public workflow using **Start private demo** in two independent browser sessions. In one session, cancel a shift, collect simulated replies, and approve one replacement. Confirm the second workspace cannot see the first session's case. Verify `/healthz` and check that private metrics are unavailable. To revert, remove `CARE_CADDY_CONFIG` from `web` and set `CAREFLOW_DEMO_ENABLED` and `CARE_WORKER_ENABLED` to `false` in `api`, then redeploy. Existing migrations can remain in place.
+Test the public workflow using **Start private demo**. Cancel and queue outreach as Coordinator, respond through the Caregiver inbox, then approve as Coordinator. As Agency Admin, issue an invitation, redeem it in a separate browser session, and revoke the invited account. Also confirm an independent workspace cannot see the first session's case. Verify `/healthz` and check that private metrics are unavailable. To revert, remove `CARE_CADDY_CONFIG` from `web` and set `CAREFLOW_DEMO_ENABLED` and `CARE_WORKER_ENABLED` to `false` in `api`, then redeploy. Existing migrations can remain in place.
 
 ## Read-only release
 

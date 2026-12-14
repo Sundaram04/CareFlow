@@ -81,8 +81,19 @@ class RecoveryService {
 
     @Transactional
     public void respond(String agency, UUID offerId, String text, String eventId) {
+        respond(agency, offerId, text, eventId, null, "Messaging simulator");
+    }
+
+    @Transactional
+    public void respondForCaregiver(String agency, UUID offerId, String text, String eventId, UUID caregiverId, String actor) {
+        respond(agency, offerId, text, eventId, Objects.requireNonNull(caregiverId), actor);
+    }
+
+    private void respond(String agency, UUID offerId, String text, String eventId, UUID caregiverId, String actor) {
         lockAgency(agency);
-        var offer = row("SELECT * FROM outreach_offer WHERE agency_id=? AND id=?", agency, offerId);
+        var offer = caregiverId == null
+                ? row("SELECT * FROM outreach_offer WHERE agency_id=? AND id=?", agency, offerId)
+                : row("SELECT * FROM outreach_offer WHERE agency_id=? AND id=? AND caregiver_id=?", agency, offerId, caregiverId);
         String key = offerId + ":" + eventId;
         if (count("SELECT count(*) FROM inbound_event WHERE agency_id=? AND idempotency_key=?", agency, key) > 0) return;
         UUID caseId = (UUID) offer.get("case_id");
@@ -98,13 +109,18 @@ class RecoveryService {
         jdbc.update("INSERT INTO inbound_event(idempotency_key,agency_id,result) VALUES (?,?,?)", key, agency, status);
         jdbc.update("UPDATE outreach_offer SET status=?,reply_text=?,interpretation=? WHERE agency_id=? AND id=?",
                 status, text, interpretation.rationale(), agency, offerId);
-        audit(agency, caseId, "REPLY_RECORDED", "Simulated reply received for offer " + offerId + ".", "Messaging simulator");
+        audit(agency, caseId, "REPLY_RECORDED", "Simulated reply received for offer " + offerId + ".", actor);
         audit(agency, caseId, "REPLY_INTERPRETED", status + ". " + interpretation.rationale(), "Reply interpreter");
         updateFromOffers(agency, caseId);
     }
 
     @Transactional
     public void approve(String agency, UUID caseId, UUID caregiverId) {
+        approve(agency, caseId, caregiverId, "Coordinator");
+    }
+
+    @Transactional
+    public void approve(String agency, UUID caseId, UUID caregiverId, String actor) {
         lockAgency(agency);
         var recovery = recovery(agency, caseId);
         require("AWAITING_APPROVAL".equals(recovery.get("status")) && beforeDeadline(recovery), "Case is no longer awaiting approval");
@@ -123,7 +139,7 @@ class RecoveryService {
                 UPDATE outreach_offer SET status='CLOSED' WHERE agency_id=? AND case_id=?
                   AND caregiver_id<>? AND status IN ('QUEUED','DELIVERED','ACCEPTED','NEEDS_REVIEW')
                 """, agency, caseId, caregiverId);
-        audit(agency, caseId, "ASSIGNMENT_APPROVED", "Replacement approved for caregiver " + caregiverId + ".", "Coordinator");
+        audit(agency, caseId, "ASSIGNMENT_APPROVED", "Replacement approved for caregiver " + caregiverId + ".", actor);
     }
 
     @Transactional
