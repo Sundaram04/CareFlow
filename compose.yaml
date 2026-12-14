@@ -44,7 +44,10 @@ services:
 
   api:
     <<: *backend
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        CAREFLOW_ARTIFACT_STAGE: ${CAREFLOW_ARTIFACT_STAGE:-build}
 
   worker:
     <<: *backend

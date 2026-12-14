@@ -2,6 +2,7 @@ name: CareFlow CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -17,6 +18,11 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - run: mvn -B -ntp verify
         working-directory: backend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/target/careflow-backend-0.1.0.jar
+          if-no-files-found: error
 
   frontend:
     runs-on: ubuntu-latest
@@ -39,8 +45,13 @@ jobs:
     needs: [backend, frontend]
     env:
       POSTGRES_PASSWORD: ci-placeholder-not-used-in-production
+      CAREFLOW_ARTIFACT_STAGE: prebuilt
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/ci-artifact
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -68,10 +79,15 @@ jobs:
       POSTGRES_PASSWORD: ci-placeholder-not-used-in-production
       CARE_COOKIE_SECURE: 'false'
       CAREFLOW_URL: http://localhost:18089
+      CAREFLOW_ARTIFACT_STAGE: prebuilt
       COMPOSE_FILE: compose.yaml:compose.railway.yaml:compose.railway-interactive.yaml
       COMPOSE_PROJECT_NAME: careflow-railway-preview
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/ci-artifact
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
