@@ -3,8 +3,7 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
 COPY pom.xml .
 COPY src ./src
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    for delay in 0 10 30; do sleep "$delay"; mvn -B -ntp -U verify && exit 0; done; exit 1
+RUN for delay in 0 10 30; do sleep "$delay"; mvn -B -ntp -U verify && exit 0; done; exit 1
 
 FROM scratch AS prebuilt
 COPY ci-artifact/careflow-backend-0.1.0.jar /app/target/careflow-backend-0.1.0.jar
