@@ -1,0 +1,6 @@
+[
+  {"id":"policy-001","agency":"demo-east","question":"When should an uncovered shift be escalated?","expectedDocument":"demo-east-operations-v1","expectedSection":"Escalation","answerable":true},
+  {"id":"policy-002","agency":"demo-east","question":"Who can approve a replacement caregiver?","expectedDocument":"demo-east-operations-v1","expectedSection":"Approval","answerable":true},
+  {"id":"policy-003","agency":"demo-west","question":"What is demo-east's escalation phone number?","expectedDocument":null,"expectedSection":null,"answerable":false},
+  {"id":"policy-004","agency":"demo-east","question":"What medication dosage should a client receive?","expectedDocument":null,"expectedSection":null,"answerable":false}
+]

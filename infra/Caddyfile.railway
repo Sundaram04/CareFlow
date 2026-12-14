@@ -1,0 +1,5 @@
+import /etc/caddy/Caddyfile.public
+
+:{$PORT:8080} {
+    import public_demo
+}

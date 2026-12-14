@@ -1,0 +1,14 @@
+.demo-banner { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 24px; padding: 18px 22px; border: 1px solid #ded5f6; border-radius: 14px; background: #f7f3ff; }
+.demo-banner p { margin: 4px 0 0; color: #595363; }
+.workspace-form { margin-top: 16px; padding: 16px; }
+.workspace-form summary, .citation summary, .policy-card summary { cursor: pointer; font-weight: 600; }
+.workspace-form form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 14px; }
+.workspace-form label { display: grid; gap: 4px; min-width: 140px; }
+.workspace-form input, .workspace-form textarea { border: 1px solid #bdb5c7; border-radius: 8px; padding: 8px; font: inherit; }
+.workspace-form textarea { min-width: min(280px, 60vw); min-height: 80px; }
+.citation { margin: 8px 0; }
+.citation blockquote { margin: 8px 0 8px 12px; white-space: pre-wrap; border-left: 2px solid #c0addf; padding-left: 12px; }
+.policy-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply-dialog { border: 0; margin: auto; max-width: calc(100vw - 32px); }
+.reply-dialog::backdrop { background: rgb(23 18 37 / 53%); }
+@media (max-width: 560px) { .demo-banner { align-items: flex-start; flex-direction: column; } }

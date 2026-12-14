@@ -1,0 +1,5 @@
+import /etc/caddy/Caddyfile.public
+
+{$CARE_DOMAIN} {
+    import public_demo
+}

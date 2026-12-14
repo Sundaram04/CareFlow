@@ -1,0 +1,50 @@
+server:
+  port: ${PORT:8080}
+  servlet:
+    session:
+      timeout: 45m
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${CARE_COOKIE_SECURE:false}
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/careflow}
+    username: ${SPRING_DATASOURCE_USERNAME:careflow}
+    password: ${SPRING_DATASOURCE_PASSWORD:careflow_local_only}
+  mvc:
+    problemdetails:
+      enabled: true
+  ai:
+    model:
+      chat: ${CARE_CHAT_MODEL:none}
+      embedding: ${CARE_EMBEDDING_MODEL:none}
+    retry:
+      max-attempts: 1
+    openai:
+      api-key: ${OPENAI_API_KEY:demo-no-key}
+      embedding:
+        options:
+          model: ${CARE_OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+      chat:
+        options:
+          model: ${CARE_OPENAI_CHAT_MODEL:gpt-4o-mini}
+  http:
+    client:
+      connect-timeout: 3s
+      read-timeout: 8s
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+careflow:
+  demo:
+    enabled: ${CAREFLOW_DEMO_ENABLED:true}
+  time-zone: ${CARE_SYSTEM_TIME_ZONE:America/Los_Angeles}
+  worker:
+    enabled: ${CARE_WORKER_ENABLED:true}

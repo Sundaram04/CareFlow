@@ -1,0 +1,24 @@
+services:
+  api:
+    environment:
+      CARE_COOKIE_SECURE: "true"
+      CAREFLOW_DEMO_ENABLED: "false"
+  worker:
+    environment:
+      CARE_COOKIE_SECURE: "true"
+      CAREFLOW_DEMO_ENABLED: "false"
+  web:
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CARE_DOMAIN: ${CARE_DOMAIN:?Set CARE_DOMAIN to the public DNS name}
+    volumes:
+      - ./infra/Caddyfile.https:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

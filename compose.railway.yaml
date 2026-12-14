@@ -1,0 +1,25 @@
+# Local rehearsal of the Railway public runtime. Use a separate Compose project.
+services:
+  db:
+    mem_limit: 512m
+  api:
+    mem_limit: 512m
+    environment:
+      CAREFLOW_DEMO_ENABLED: "false"
+      CARE_COOKIE_SECURE: "true"
+      CARE_WORKER_ENABLED: "false"
+      CARE_CHAT_MODEL: "none"
+      CARE_EMBEDDING_MODEL: "none"
+      JAVA_TOOL_OPTIONS: "-Xms48m -Xmx220m -XX:+UseSerialGC -XX:ActiveProcessorCount=1"
+      SPRING_DATASOURCE_HIKARI_MINIMUMIDLE: "0"
+      SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "4"
+      SPRING_DATASOURCE_HIKARI_IDLETIMEOUT: "60000"
+  worker:
+    profiles: [local-worker]
+  web:
+    mem_limit: 512m
+    environment:
+      PORT: "8080"
+      CARE_CADDY_CONFIG: /etc/caddy/Caddyfile.railway
+    ports: !override
+      - "127.0.0.1:18089:8080"

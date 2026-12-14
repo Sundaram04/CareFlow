@@ -1,0 +1,16 @@
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE TABLE agency (id varchar(64) PRIMARY KEY, name varchar(160) NOT NULL);
+CREATE TABLE caregiver (id uuid PRIMARY KEY, agency_id varchar(64) NOT NULL REFERENCES agency(id), name varchar(160) NOT NULL, skills text NOT NULL, active boolean NOT NULL DEFAULT true, available boolean NOT NULL DEFAULT true);
+CREATE TABLE shift (id uuid PRIMARY KEY, agency_id varchar(64) NOT NULL REFERENCES agency(id), client_name varchar(160) NOT NULL, caregiver_id uuid REFERENCES caregiver(id), start_at timestamptz NOT NULL, end_at timestamptz NOT NULL, required_skill varchar(80) NOT NULL, status varchar(24) NOT NULL, version bigint NOT NULL DEFAULT 0, CONSTRAINT valid_shift_time CHECK (end_at > start_at));
+CREATE TABLE recovery_case (id uuid PRIMARY KEY, agency_id varchar(64) NOT NULL REFERENCES agency(id), shift_id uuid NOT NULL REFERENCES shift(id), status varchar(32) NOT NULL, deadline_at timestamptz NOT NULL, approved_caregiver_id uuid REFERENCES caregiver(id), created_at timestamptz NOT NULL DEFAULT now(), version bigint NOT NULL DEFAULT 0, UNIQUE (shift_id));
+CREATE TABLE outreach_offer (id uuid PRIMARY KEY, agency_id varchar(64) NOT NULL REFERENCES agency(id), case_id uuid NOT NULL REFERENCES recovery_case(id), caregiver_id uuid NOT NULL REFERENCES caregiver(id), status varchar(24) NOT NULL, reply_text text, created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(case_id,caregiver_id));
+CREATE TABLE audit_event (id bigserial PRIMARY KEY, agency_id varchar(64) NOT NULL REFERENCES agency(id), case_id uuid NOT NULL REFERENCES recovery_case(id), type varchar(64) NOT NULL, detail text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE workflow_job (id uuid PRIMARY KEY, agency_id varchar(64) NOT NULL REFERENCES agency(id), case_id uuid NOT NULL REFERENCES recovery_case(id), job_type varchar(32) NOT NULL, state varchar(24) NOT NULL, due_at timestamptz NOT NULL, attempts int NOT NULL DEFAULT 0, lease_until timestamptz, UNIQUE(case_id,job_type));
+CREATE TABLE inbound_event (idempotency_key varchar(160) PRIMARY KEY, agency_id varchar(64) NOT NULL REFERENCES agency(id), result text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE policy_document (id uuid PRIMARY KEY, agency_id varchar(64) NOT NULL REFERENCES agency(id), title varchar(240) NOT NULL, version int NOT NULL, status varchar(24) NOT NULL, content text NOT NULL DEFAULT '', UNIQUE(agency_id,title,version));
+CREATE TABLE policy_chunk (id uuid PRIMARY KEY, document_id uuid NOT NULL REFERENCES policy_document(id) ON DELETE CASCADE, agency_id varchar(64) NOT NULL REFERENCES agency(id), section varchar(240) NOT NULL, content text NOT NULL, embedding vector);
+CREATE INDEX idx_shift_agency ON shift(agency_id,start_at);
+CREATE INDEX idx_case_agency ON recovery_case(agency_id,status);
+CREATE INDEX idx_offer_case ON outreach_offer(case_id);
+CREATE INDEX idx_job_due ON workflow_job(state,due_at);
+CREATE INDEX idx_policy_chunk_agency ON policy_chunk(agency_id);
