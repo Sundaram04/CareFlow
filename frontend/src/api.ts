@@ -10,9 +10,17 @@ export type Case = {
   events: { at: string; type: string; detail: string; actor: string; correlationId: string }[];
 };
 export type Policy = { id: string; title: string; version: number; content: string; status: string };
+export type Role = 'ADMIN' | 'COORDINATOR' | 'CAREGIVER';
+export type Member = { id: string; agencyId: string; username: string; name: string; role: Role; caregiverId: string | null;
+  status: 'ACTIVE' | 'PENDING' | 'REVOKED'; demoPersona: boolean };
+export type Directory = { members: Member[]; events: { actor: string; action: string; subject: string; at: string }[] };
+export type Invitation = { member: Member; token: string; expiresAt: string };
+export type InboxOffer = { id: string; clientName: string; startAt: string; endAt: string; requiredSkill: string;
+  status: string; replyText?: string; deadlineAt: string; caseStatus: string };
 export type State = {
   agency: { id: string; name: string; timeZone: string }; csrfToken: string | null; writable: boolean;
   demoAvailable: boolean; caregivers: Caregiver[]; shifts: Shift[]; cases: Case[]; policies: Policy[];
+  principal: Member | null; demoPersonas: Member[]; inbox: InboxOffer[];
 };
 
 let csrfToken: string | undefined;
@@ -43,6 +51,17 @@ async function workspace(path: string, method = 'GET', body?: unknown): Promise<
 export const api = {
   load: () => workspace('/demo/state'),
   start: () => workspace('/demo/start', 'POST'),
+  persona: (memberId: string) => workspace('/demo/persona', 'POST', { memberId }),
+  signIn: (agencyId: string, username: string, password: string) =>
+    workspace('/account/sign-in', 'POST', { agencyId, username, password }),
+  accept: (token: string, password: string) => workspace('/account/accept', 'POST', { token, password }),
+  signOut: () => workspace('/account/sign-out', 'POST'),
+  members: () => request<Directory>('/members'),
+  invite: (name: string, username: string, role: Role, caregiverId: string | null) =>
+    request<Invitation>('/members/invitations', 'POST', { name, username, role, caregiverId }),
+  memberRole: (id: string, role: Role, caregiverId: string | null) =>
+    request<Directory>('/members/' + id + '/role', 'POST', { role, caregiverId }),
+  revoke: (id: string) => request<Directory>('/members/' + id + '/revoke', 'POST'),
   cancel: (id: string) => workspace('/shifts/' + id + '/cancel', 'POST'),
   outreach: (id: string) => workspace('/cases/' + id + '/outreach', 'POST'),
   respond: (id: string, text: string) =>

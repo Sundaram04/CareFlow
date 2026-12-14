@@ -1,10 +1,10 @@
 # 03. Architecture
 
-Status: **Proposed architecture, subject to design review**
+Status: **Implemented demo architecture**. Details of optional integrations describe extension points.
 
 ## 1. System context and deployment units
 
-One repository contains a React frontend and a modular Spring Boot backend. The same backend build runs as an API process and a worker process with different configuration. Both use PostgreSQL, with pgvector for policy embeddings. A reverse proxy serves the frontend and API over one HTTPS origin. The demo messaging adapter has an inbox and webhook simulator. Provider adapters isolate the LLM and embedding model.
+One repository contains a React frontend and a modular Spring Boot backend. Docker Compose runs separate API and worker processes from the same backend image. Railway runs the worker inside the API process. Both use PostgreSQL with pgvector. A reverse proxy serves the frontend and API under one HTTPS origin. Simulated delivery populates the caregiver's inbox. Provider adapters isolate the LLM and embedding model.
 
 ```mermaid
 flowchart TD
@@ -32,7 +32,7 @@ Frontend controls improve usability but do not replace server authorization. UI 
 
 | Module | Owns | Does not own |
 | --- | --- | --- |
-| Identity | users, sessions, roles, agency scope | Shift business rules |
+| Identity | member accounts, one-time invitations, access audit, sessions, roles, and agency scope | Shift business rules |
 | Scheduling | caregivers, skills, availability, clients, shifts | LLM interpretation |
 | Matching | eligibility rules, scoring, rejection reasons | Final assignment approval |
 | Recovery | case state machine, deadlines, approval, escalation | Direct vendor APIs |
@@ -45,9 +45,11 @@ Each module has API/application/domain/persistence boundaries as needed. Cross-m
 
 ## 4. Core data model
 
-`agency`, `user`, `client`, `caregiver`, `caregiver_skill`, `availability`, `shift`, `recovery_case`, `candidate_evaluation`, `outreach_offer`, `message_attempt`, `inbound_event`, `workflow_job`, `assignment`, `audit_event`, `policy_document`, `policy_version`, and `policy_chunk` (including embedding and source location).
+`agency`, `agency_member`, `agency_access_event`, `caregiver`, `shift`, `recovery_case`, `candidate_evaluation`, `outreach_offer`, `simulated_delivery`, `inbound_event`, `workflow_job`, `audit_event`, `policy_document`, and `policy_chunk`. A shift carries its assigned caregiver and the policy document carries its version and approval status.
 
 All agency-owned tables carry an agency identifier and relevant indexes. Foreign keys and unique constraints protect ownership and one active assignment per recovered shift. Migration scripts are versioned with Flyway. The exact schema and locking strategy will be reviewed with concurrency tests before implementation is considered complete.
+
+The session stores a member ID. The API reloads role and account status before each protected action. A composite foreign key prevents a caregiver account from being linked to a caregiver in another agency. The caregiver view queries only the signed-in caregiver's offers and assigned shifts. A workspace creator's session may preview seeded personas. Invite acceptance clears that preview capability and consumes the token hash. BCrypt protects invited account passwords, and the server rotates the session ID when identity changes.
 
 ## 5. Durable workflow and consistency
 

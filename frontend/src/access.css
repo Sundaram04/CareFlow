@@ -1,0 +1,34 @@
+.persona-picker {
+  display: grid;
+  gap: .4rem;
+  margin: .75rem .35rem;
+  color: #465860;
+  font-size: .78rem;
+  font-weight: 700;
+}
+.persona-picker select, .access-form input, .access-form select, .access-links input {
+  width: 100%;
+  border: 1px solid #d8e4df;
+  border-radius: .5rem;
+  padding: .55rem .65rem;
+  background: #fff;
+  color: #18233a;
+  font: inherit;
+}
+.sign-out { align-self: flex-start; margin: .4rem .5rem 0; }
+.demo-actions, .offer-heading, .access-actions { display: flex; gap: .65rem; align-items: center; flex-wrap: wrap; }
+.access-panel { margin-bottom: 1rem; padding: 1.15rem 1.3rem; }
+.access-panel h2 { margin: 0 0 .6rem; font-size: 1.05rem; }
+.access-panel p { color: #52646a; font-size: .88rem; overflow-wrap: anywhere; }
+.access-form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.access-form label, .access-links label { display: grid; gap: .35rem; flex: 1 1 10rem; color: #334750; font-size: .82rem; font-weight: 700; }
+.access-links { display: grid; gap: .65rem; margin-top: 1rem; }
+.access-links p { margin: 0; }
+.access-list { list-style: none; margin: 0; padding: 0; }
+.access-list li { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .6rem; padding: .7rem 0; border-bottom: 1px solid #edf1ee; }
+.access-list li:last-child { border-bottom: none; }
+.access-list small { display: block; color: #52646a; margin-top: .2rem; }
+.access-edit summary { cursor: pointer; color: #2e665c; }
+.access-edit form { margin-top: .6rem; }
+.offer-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.offer-heading { justify-content: space-between; }

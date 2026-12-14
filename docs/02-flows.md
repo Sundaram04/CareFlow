@@ -8,10 +8,14 @@ Status: **Draft**. These flows define behavior to review before API or UI implem
 2. The scheduled caregiver cancels. The UI displays an open recovery case and its deadline.
 3. CareFlow evaluates active caregivers. It records rejection reasons and ranks eligible candidates.
 4. The coordinator starts simulated outreach (or the agency's configured demo policy starts it). A durable job records each attempt.
-5. Caregivers accept, decline, or do not respond through a simulator. Free-text replies pass through the LLM interpreter and schema validation.
+5. Caregivers open their own inbox and accept or decline a delivered offer. Unanswered offers remain visible to the coordinator. The interpreter classifies free text, and ambiguous replies go to review.
 6. The briefing agent retrieves approved, agency-specific operating-policy passages. The coordinator sees confirmed candidates, ranking reasons, a cited policy briefing, and outstanding uncertainties.
 7. The coordinator approves one candidate. The backend rechecks authorization, eligibility, availability, and current case state within a transaction.
 8. CareFlow commits one assignment and closes the case. The timeline shows all events and any notifications that followed.
+
+### Invited account lifecycle
+
+The agency admin assigns a role and, for a caregiver account, links the member to one caregiver record. CareFlow returns a one-time invitation link for the admin to share. The recipient sets a password in a separate browser session and returns using the workspace ID and username. Admin role changes and revocations are recorded in the access log and apply on the member's next request.
 
 ## 2. State model
 

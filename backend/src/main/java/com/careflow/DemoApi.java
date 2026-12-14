@@ -2,6 +2,8 @@ package com.careflow;
 
 import com.careflow.ai.AiService;
 import com.careflow.ai.PolicyKnowledgeService;
+import com.careflow.AgencyMembers.Member;
+import com.careflow.AgencyMembers.Role;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
@@ -20,17 +22,20 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1")
 class DemoApi {
-    private static final String AGENCY = "careflow.agency";
+    private static final String MEMBER = "careflow.member";
+    private static final String DEMO_OWNER = "careflow.demoOwner";
     private final WorkspaceService workspaces;
     private final RecoveryService recovery;
     private final PolicyKnowledgeService knowledge;
+    private final AgencyMembers members;
     private final boolean demoEnabled;
 
-    DemoApi(WorkspaceService workspaces, RecoveryService recovery, PolicyKnowledgeService knowledge,
+    DemoApi(WorkspaceService workspaces, RecoveryService recovery, PolicyKnowledgeService knowledge, AgencyMembers members,
             @Value("${careflow.demo.enabled}") boolean demoEnabled) {
         this.workspaces = workspaces;
         this.recovery = recovery;
         this.knowledge = knowledge;
+        this.members = members;
         this.demoEnabled = demoEnabled;
     }
 
@@ -41,23 +46,95 @@ class DemoApi {
     }
 
     private WorkspaceService.State state(HttpSession session, CsrfToken csrf) {
-        String agency = agency(session);
-        if (WorkspaceService.VIEWER_AGENCY.equals(agency)) workspaces.seed(agency);
-        return workspaces.state(agency, csrf.getToken(), demoEnabled);
+        Member user = principal(session);
+        if (user == null) {
+            workspaces.seed(WorkspaceService.VIEWER_AGENCY);
+            return workspaces.state(WorkspaceService.VIEWER_AGENCY, csrf.getToken(), demoEnabled);
+        }
+        List<Member> personas = user.agencyId().equals(session.getAttribute(DEMO_OWNER)) ? members.personas(user.agencyId()) : List.of();
+        if (user.role() == Role.CAREGIVER) return workspaces.caregiverState(user, csrf.getToken(), personas);
+        return workspaces.state(user.agencyId(), csrf.getToken(), demoEnabled).withAccess(user, personas);
     }
 
     @PostMapping("/demo/start")
     WorkspaceService.State start(HttpServletRequest request, CsrfToken csrf) {
-        if (!demoEnabled) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This workspace is read-only");
+        requireEnabled();
         HttpSession session = request.getSession();
         synchronized (session) {
-            if (WorkspaceService.VIEWER_AGENCY.equals(agency(session))) {
-                String agency = workspaces.startDemo();
-                request.changeSessionId();
-                session.setAttribute(AGENCY, agency);
+            if (principal(session) == null) {
+                Member coordinator = workspaces.startDemo();
+                bind(request, coordinator);
+                session.setAttribute(DEMO_OWNER, coordinator.agencyId());
             }
         }
         return state(session, csrf);
+    }
+
+    @PostMapping("/demo/persona")
+    WorkspaceService.State persona(HttpServletRequest request, CsrfToken csrf, @Valid @RequestBody Persona change) {
+        requireEnabled();
+        HttpSession session = request.getSession();
+        synchronized (session) {
+            Member user = requireRole(session, Role.ADMIN, Role.COORDINATOR, Role.CAREGIVER);
+            if (!user.agencyId().equals(session.getAttribute(DEMO_OWNER))) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the demo creator can preview seeded roles");
+            }
+            Member next = members.personas(user.agencyId()).stream().filter(candidate -> candidate.id().equals(change.memberId()))
+                    .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Demo persona not found"));
+            bind(request, next);
+            return state(session, csrf);
+        }
+    }
+
+    @PostMapping("/account/accept")
+    WorkspaceService.State accept(HttpServletRequest request, CsrfToken csrf, @Valid @RequestBody Redeem command) {
+        requireEnabled();
+        Member user = members.redeem(command.token(), command.password());
+        request.getSession().removeAttribute(DEMO_OWNER);
+        bind(request, user);
+        return state(request.getSession(), csrf);
+    }
+
+    @PostMapping("/account/sign-in")
+    WorkspaceService.State signIn(HttpServletRequest request, CsrfToken csrf, @Valid @RequestBody SignIn command) {
+        requireEnabled();
+        Member user = members.signIn(command.agencyId(), command.username(), command.password());
+        request.getSession().removeAttribute(DEMO_OWNER);
+        bind(request, user);
+        return state(request.getSession(), csrf);
+    }
+
+    @PostMapping("/account/sign-out")
+    WorkspaceService.State signOut(HttpServletRequest request, CsrfToken csrf) {
+        requireEnabled();
+        request.getSession().removeAttribute(MEMBER);
+        request.getSession().removeAttribute(DEMO_OWNER);
+        request.changeSessionId();
+        return state(request.getSession(), csrf);
+    }
+
+    @GetMapping("/members")
+    AgencyMembers.Directory directory(HttpSession session) {
+        return members.directory(requireRole(session, Role.ADMIN).agencyId());
+    }
+
+    @PostMapping("/members/invitations")
+    AgencyMembers.Invitation invite(HttpSession session, @Valid @RequestBody Invite command) {
+        return members.invite(requireRole(session, Role.ADMIN), command.username(), command.name().strip(), command.role(), command.caregiverId());
+    }
+
+    @PostMapping("/members/{id}/role")
+    AgencyMembers.Directory role(HttpSession session, @PathVariable UUID id, @Valid @RequestBody RoleChange command) {
+        Member admin = requireRole(session, Role.ADMIN);
+        members.changeRole(admin, id, command.role(), command.caregiverId());
+        return members.directory(admin.agencyId());
+    }
+
+    @PostMapping("/members/{id}/revoke")
+    AgencyMembers.Directory revoke(HttpSession session, @PathVariable UUID id) {
+        Member admin = requireRole(session, Role.ADMIN);
+        members.revoke(admin, id);
+        return members.directory(admin.agencyId());
     }
 
     @PostMapping("/shifts/{id}/cancel")
@@ -75,7 +152,8 @@ class DemoApi {
     @PostMapping("/cases/{id}/approve")
     WorkspaceService.State approve(HttpSession session, CsrfToken csrf, @PathVariable UUID id,
                                    @Valid @RequestBody Approval command) {
-        recovery.approve(coordinator(session), id, command.caregiverId());
+        Member coordinator = requireRole(session, Role.COORDINATOR);
+        recovery.approve(coordinator.agencyId(), id, command.caregiverId(), coordinator.name());
         return state(session, csrf);
     }
 
@@ -100,7 +178,8 @@ class DemoApi {
     @PostMapping("/offers/{id}/respond")
     WorkspaceService.State respond(HttpSession session, CsrfToken csrf, @PathVariable UUID id,
                                    @Valid @RequestBody Reply reply) {
-        recovery.respond(coordinator(session), id, reply.text(), reply.eventId());
+        Member caregiver = requireRole(session, Role.CAREGIVER);
+        recovery.respondForCaregiver(caregiver.agencyId(), id, reply.text(), reply.eventId(), caregiver.caregiverId(), caregiver.name());
         return state(session, csrf);
     }
 
@@ -131,24 +210,24 @@ class DemoApi {
     @GetMapping("/policies/search")
     List<AiService.Citation> search(HttpSession session, @RequestParam String question) {
         if (question.isBlank() || question.length() > 500) throw new IllegalArgumentException("Enter a policy question up to 500 characters");
-        return knowledge.retrieve(coordinator(session), question, 3);
+        return knowledge.retrieve(requireRole(session, Role.ADMIN, Role.COORDINATOR).agencyId(), question, 3);
     }
 
     @PostMapping("/policies")
     WorkspaceService.State ingest(HttpSession session, CsrfToken csrf, @Valid @RequestBody PolicyDraft draft) {
-        knowledge.ingest(coordinator(session), draft.title().strip(), Integer.toString(draft.version()), draft.markdown());
+        knowledge.ingest(requireRole(session, Role.ADMIN).agencyId(), draft.title().strip(), Integer.toString(draft.version()), draft.markdown());
         return state(session, csrf);
     }
 
     @PostMapping("/policies/{id}/approve")
     WorkspaceService.State approvePolicy(HttpSession session, CsrfToken csrf, @PathVariable UUID id) {
-        knowledge.approve(coordinator(session), id);
+        knowledge.approve(requireRole(session, Role.ADMIN).agencyId(), id);
         return state(session, csrf);
     }
 
     @PostMapping("/policies/{id}/retire")
     WorkspaceService.State retirePolicy(HttpSession session, CsrfToken csrf, @PathVariable UUID id) {
-        knowledge.retire(coordinator(session), id);
+        knowledge.retire(requireRole(session, Role.ADMIN).agencyId(), id);
         return state(session, csrf);
     }
 
@@ -162,19 +241,38 @@ class DemoApi {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "The change conflicts with an existing record");
     }
 
-    private String agency(HttpSession session) {
-        return session.getAttribute(AGENCY) instanceof String id && workspaces.activeDemo(id)
-                ? id : WorkspaceService.VIEWER_AGENCY;
+    private Member principal(HttpSession session) {
+        return demoEnabled && session.getAttribute(MEMBER) instanceof UUID id ? members.current(id) : null;
     }
 
-    private String coordinator(HttpSession session) {
-        String agency = agency(session);
-        if (!demoEnabled || WorkspaceService.VIEWER_AGENCY.equals(agency)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "A private coordinator workspace is required");
+    private static void bind(HttpServletRequest request, Member member) {
+        HttpSession session = request.getSession();
+        request.changeSessionId();
+        session.setAttribute(MEMBER, member.id());
+    }
+
+    private void requireEnabled() {
+        if (!demoEnabled) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This workspace is read-only");
+    }
+
+    private Member requireRole(HttpSession session, Role... allowed) {
+        Member user = principal(session);
+        if (user == null || !List.of(allowed).contains(user.role())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your workspace role does not allow this action");
         }
-        return agency;
+        return user;
     }
 
+    private String coordinator(HttpSession session) { return requireRole(session, Role.COORDINATOR).agencyId(); }
+
+    record Persona(@NotNull UUID memberId) {}
+    record Invite(@NotBlank @Pattern(regexp = "[a-z0-9][a-z0-9._-]{2,47}") String username,
+                  @NotBlank @Size(max = 100) String name, @NotNull Role role, UUID caregiverId) {}
+    record Redeem(@NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{43}") String token, @NotBlank @Size(min = 12, max = 72) String password) {}
+    record SignIn(@NotBlank @Pattern(regexp = "demo-[0-9a-f-]{36}") String agencyId,
+                  @NotBlank @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9._-]{2,47}") String username,
+                  @NotBlank @Size(min = 12, max = 72) String password) {}
+    record RoleChange(@NotNull Role role, UUID caregiverId) {}
     record Approval(@NotNull UUID caregiverId) {}
     record Reply(@NotBlank @Size(max = 1000) String text, @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{1,80}") String eventId) {}
     record Deadline(@NotNull OffsetDateTime deadlineAt) {}

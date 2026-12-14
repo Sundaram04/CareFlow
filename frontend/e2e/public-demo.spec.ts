@@ -10,7 +10,7 @@ test('public Railway preview opens a completed fictional recovery with no write 
   await expect(page.getByText('Assignment approved', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /start private demo|simulat|approve|reply/i })).toHaveCount(0);
   await page.getByText('Demo East operations policy · v1 · Approval', { exact: true }).click();
-  await expect(page.getByText(/Only an agency coordinator or admin may approve/)).toBeVisible();
+  await expect(page.getByText(/Only an agency coordinator(?: or admin)? may approve/)).toBeVisible();
   await page.getByRole('button', { name: 'Open policy version' }).click();
   await expect(page.getByRole('heading', { name: 'Agency knowledge' })).toBeVisible();
   await expect(page.getByRole('button', { name: /activate|retire/i })).toHaveCount(0);

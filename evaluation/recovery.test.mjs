@@ -28,6 +28,12 @@ async function workspace() {
   return { request, state };
 }
 
+async function persona(request, state, role, name) {
+  const member = state.demoPersonas.find(item => item.role === role && (!name || item.name === name));
+  assert.ok(member, `Missing ${name || role} demo persona`);
+  return request('/demo/persona', 'POST', { memberId: member.id });
+}
+
 async function waitFor(request, predicate) {
   for (let attempt = 0; attempt < 40; attempt++) {
     const state = await request('/demo/state');
@@ -51,10 +57,19 @@ test('cancellation, delivery, simulated replies and concurrent coordinator appro
     .offers.filter(offer => offer.status === 'DELIVERED').length >= 2);
   const [one, two] = sent.cases.find(item => item.id === recovery.id).offers;
   const respond = (offer, text, eventId) => request(`/offers/${offer.id}/respond`, 'POST', { text, eventId });
+  await request(`/offers/${one.id}/respond`, 'POST', { text: 'Yes', eventId: 'wrong-role' }, 403);
+  const inbox = await persona(request, state, 'CAREGIVER', one.caregiverName);
+  assert.deepEqual(inbox.cases, []);
+  assert.deepEqual(inbox.policies, []);
+  assert.deepEqual(inbox.inbox.map(item => item.id), [one.id]);
+  await request(`/offers/${two.id}/respond`, 'POST', { text: 'Yes', eventId: 'wrong-owner' }, 404);
+  await request(`${path}/approve`, 'POST', { caregiverId: one.caregiverId }, 403);
   await respond(one, 'Yes, I can cover this shift.', 'first');
   await respond(one, 'Yes, I can cover this shift.', 'first');
+  await persona(request, state, 'CAREGIVER', two.caregiverName);
   await respond(two, 'Maybe, if it starts after 10.', 'conditional');
-  const awaiting = (await respond(two, 'Yes, I can cover this shift.', 'followup')).cases
+  await respond(two, 'Yes, I can cover this shift.', 'followup');
+  const awaiting = (await persona(request, state, 'COORDINATOR')).cases
     .find(item => item.id === recovery.id);
   assert.equal(awaiting.status, 'AWAITING_APPROVAL');
   assert.equal(awaiting.events.filter(event => event.type === 'REPLY_RECORDED').length, 3);
@@ -82,6 +97,7 @@ test('agency boundaries, viewer restrictions and no-candidate escalation', async
   const shift = state.shifts.find(item => item.clientName === 'Rosa Martinez');
   await viewer(`/shifts/${shift.id}/cancel`, 'POST', undefined, 403);
   await other.request(`/shifts/${shift.id}/cancel`, 'POST', undefined, 404);
+  await other.request('/demo/persona', 'POST', { memberId: state.principal.id }, 404);
   const opened = await request(`/shifts/${shift.id}/cancel`, 'POST');
   const recovery = opened.cases.find(item => item.shiftId === shift.id);
   assert.equal(recovery.status, 'ESCALATED');
@@ -98,7 +114,9 @@ test('accepted offer becomes ineligible when availability changes before approva
   const sent = await waitFor(request, value => value.cases.find(item => item.id === id)
     .offers.some(offer => offer.status === 'DELIVERED'));
   const offer = sent.cases.find(item => item.id === id).offers.find(item => item.status === 'DELIVERED');
+  await persona(request, state, 'CAREGIVER', offer.caregiverName);
   await request(`/offers/${offer.id}/respond`, 'POST', { text: 'Yes, I can cover this shift.', eventId: 'accepted' });
+  await persona(request, state, 'COORDINATOR');
   await request(`/caregivers/${offer.caregiverId}/availability`, 'POST', { available: false });
   await request(`/cases/${id}/approve`, 'POST', { caregiverId: offer.caregiverId }, 409);
   const final = await request('/demo/state');
@@ -113,6 +131,9 @@ test('agency policy search enforces version, publication state, isolation and ab
   const query = question => '/policies/search?question=' + encodeURIComponent(question);
   const search = question => request(query(question));
   const v1 = state.policies.find(item => item.title === title);
+  await request('/policies', 'POST', { title, version: 2, markdown: 'New policy' }, 403);
+  await persona(request, state, 'ADMIN');
+  await persona(other.request, other.state, 'ADMIN');
   assert.ok((await search('Who can approve a replacement caregiver?'))
     .some(item => item.documentId === v1.id && item.version === '1' && item.section === 'Approval'));
   assert.ok((await search('When should an uncovered shift be escalated?'))
@@ -137,4 +158,33 @@ test('agency policy search enforces version, publication state, isolation and ab
   assert.deepEqual(await search('Cranberry secret code'), []);
   await request(`/policies/${v2.id}/retire`, 'POST');
   assert.deepEqual(await search(question), []);
+});
+
+test('agency admin issues one-time invites, changes roles, and revokes live account access', async () => {
+  const { request, state } = await workspace();
+  const person = await session();
+  await person('/demo/state');
+  await request('/members', 'GET', undefined, 403);
+  await persona(request, state, 'ADMIN');
+  await request(`/shifts/${state.shifts[0].id}/cancel`, 'POST', undefined, 403);
+  const invite = await request('/members/invitations', 'POST', { name: 'Alex Reviewer', username: 'alex-reviewer', role: 'COORDINATOR' });
+  assert.equal(invite.member.status, 'PENDING');
+  const password = 'fictional-member-password-2026';
+  const account = await person('/account/accept', 'POST', { token: invite.token, password });
+  assert.equal(account.agency.id, state.agency.id);
+  assert.equal(account.principal.role, 'COORDINATOR');
+  assert.deepEqual(account.demoPersonas, []);
+  await person('/account/accept', 'POST', { token: invite.token, password }, 404);
+  await person('/demo/persona', 'POST', { memberId: state.demoPersonas[0].id }, 403);
+  await person('/account/sign-out', 'POST');
+  await person('/account/sign-in', 'POST', { agencyId: state.agency.id, username: 'alex-reviewer', password }, 200);
+  const caregiver = state.caregivers.find(item => item.name === 'Taylor Reed');
+  const directory = await request(`/members/${invite.member.id}/role`, 'POST', { role: 'CAREGIVER', caregiverId: caregiver.id });
+  assert.equal(directory.members.find(item => item.id === invite.member.id).role, 'CAREGIVER');
+  await person(`/shifts/${state.shifts[0].id}/cancel`, 'POST', undefined, 403);
+  assert.equal((await person('/demo/state')).principal.caregiverId, caregiver.id);
+  const revoked = await request(`/members/${invite.member.id}/revoke`, 'POST');
+  assert.ok(revoked.events.some(event => event.action === 'ACCESS_REVOKED' && event.subject === 'alex-reviewer'));
+  assert.equal((await person('/demo/state')).principal, null);
+  await person('/account/sign-in', 'POST', { agencyId: state.agency.id, username: 'alex-reviewer', password }, 401);
 });

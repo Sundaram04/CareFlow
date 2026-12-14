@@ -15,11 +15,13 @@ The outcome is a usable demo where a fictional agency coordinator can take a can
 | Role | Needs | Allowed actions |
 | --- | --- | --- |
 | Coordinator | See open shifts, eligible candidates, replies, deadlines | Create/cancel shifts, start recovery, approve or reject a proposed assignment, escalate |
-| Agency admin | Configure agency and review operations | Coordinator actions plus user/agency configuration and audit review |
-| Caregiver (simulated) | Receive an offer and reply | Accept/decline only the addressed offer through a time-limited demo flow |
-| Demo viewer | Inspect the product safely | Read-only sample scenario, with no ability to send messages or change assignments |
+| Agency admin | Configure access and operating policy | Invite members, assign or revoke invited accounts, review access events, and manage policies |
+| Caregiver | Manage their own offers and visits | See their own assignments and delivered offers, and reply only to addressed offers |
+| Demo viewer | Inspect or try the product | Open the shared sample or start a private fictional workspace |
 
 All records and authorization checks must be scoped to one agency. A user from agency A must never read or change agency B's data, including by guessing IDs.
+
+Each demo workspace starts with a provisioned admin, coordinator and caregiver personas. Only the workspace creator can preview those seeded personas. Admin invitations are short lived and single use. An invited member signs in with workspace ID, username and password. Role changes and revocations take effect on the member's next request.
 
 ## 3. R1 functional requirements
 

@@ -23,7 +23,7 @@ class WorkspaceService {
             If no eligible caregiver has confirmed 60 minutes before the visit starts, escalate the uncovered shift to the on-call coordinator.
 
             ## Approval
-            Only an agency coordinator or admin may approve a replacement caregiver. Check qualifications, availability and schedule conflicts at approval. A caregiver reply is an offer response.
+            Only an agency coordinator may approve a replacement caregiver. Check qualifications, availability and schedule conflicts at approval. A caregiver reply is an offer response.
 
             ## Communication
             Use approved templates for caregiver outreach. Keep client medical history out of simulated offers.
@@ -33,22 +33,24 @@ class WorkspaceService {
     private final PolicyKnowledgeService policies;
     private final AiService ai;
     private final RecoveryService recovery;
+    private final AgencyMembers members;
     private final String zone;
     private final int maxActiveDemos;
 
-    WorkspaceService(JdbcTemplate jdbc, PolicyKnowledgeService policies, AiService ai, RecoveryService recovery,
+    WorkspaceService(JdbcTemplate jdbc, PolicyKnowledgeService policies, AiService ai, RecoveryService recovery, AgencyMembers members,
                      @Value("${careflow.time-zone}") String zone,
                      @Value("${careflow.demo.max-active}") int maxActiveDemos) {
         this.jdbc = jdbc;
         this.policies = policies;
         this.ai = ai;
         this.recovery = recovery;
+        this.members = members;
         this.zone = ZoneId.of(zone).getId();
         this.maxActiveDemos = maxActiveDemos;
     }
 
     @Transactional
-    public String startDemo() {
+    public AgencyMembers.Member startDemo() {
         // Serialize the capacity check across API instances sharing the database.
         jdbc.queryForList("SELECT pg_advisory_xact_lock(?)", 630105177L);
         int active = jdbc.queryForObject("SELECT count(*) FROM agency WHERE demo_expires_at > now()", Integer.class);
@@ -58,14 +60,7 @@ class WorkspaceService {
         String agency = "demo-" + UUID.randomUUID();
         seed(agency);
         jdbc.update("UPDATE agency SET demo_expires_at=now() + interval '4 hours' WHERE id=?", agency);
-        return agency;
-    }
-
-    public boolean activeDemo(String agency) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM agency WHERE id=? AND
-                    (demo_expires_at > now() OR demo_expires_at IS NULL))
-                """, Boolean.class, agency));
+        return members.seedPersonas(agency);
     }
 
     @Transactional
@@ -83,6 +78,7 @@ class WorkspaceService {
             jdbc.update("DELETE FROM outreach_offer WHERE agency_id=?", agency);
             jdbc.update("DELETE FROM recovery_case WHERE agency_id=?", agency);
             jdbc.update("DELETE FROM shift WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM agency_member WHERE agency_id=?", agency);
             jdbc.update("DELETE FROM caregiver WHERE agency_id=?", agency);
             jdbc.update("DELETE FROM policy_document WHERE agency_id=?", agency);
             jdbc.update("DELETE FROM agency WHERE id=?", agency);
@@ -197,7 +193,33 @@ class WorkspaceService {
                 WHERE agency_id=? AND (? OR status='APPROVED') ORDER BY title,version DESC
                 """, (rs, n) -> new Policy(rs.getObject(1, UUID.class), rs.getString(2),
                 rs.getInt(3), rs.getString(4).replace("APPROVED", "ACTIVE"), rs.getString(5)), agency, !agency.equals(VIEWER_AGENCY));
-        return new State(descriptor, token, !agency.equals(VIEWER_AGENCY), enabled, caregivers, shifts, cases, library);
+        return new State(descriptor, token, !agency.equals(VIEWER_AGENCY), enabled, caregivers, shifts, cases, library,
+                null, List.of(), List.of());
+    }
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public State caregiverState(AgencyMembers.Member user, String token, List<AgencyMembers.Member> personas) {
+        String agency = user.agencyId();
+        UUID caregiver = user.caregiverId();
+        Agency descriptor = jdbc.queryForObject("SELECT id,name FROM agency WHERE id=?",
+                (rs, n) -> new Agency(rs.getString(1), rs.getString(2), zone), agency);
+        var shifts = jdbc.query("""
+                SELECT s.id,s.client_name,s.start_at,s.end_at,s.required_skill,s.status,c.name
+                FROM shift s JOIN caregiver c ON c.id=s.caregiver_id AND c.agency_id=s.agency_id
+                WHERE s.agency_id=? AND s.caregiver_id=? AND s.status IN ('SCHEDULED','ASSIGNED') ORDER BY s.start_at,s.id
+                """, (rs, n) -> new Shift(rs.getObject(1, UUID.class), rs.getString(2),
+                rs.getObject(3, OffsetDateTime.class), rs.getObject(4, OffsetDateTime.class),
+                rs.getString(5), rs.getString(6), rs.getString(7)), agency, caregiver);
+        var inbox = jdbc.query("""
+                SELECT o.id,s.client_name,s.start_at,s.end_at,s.required_skill,o.status,o.reply_text,
+                    r.deadline_at,r.status AS case_status
+                FROM outreach_offer o JOIN recovery_case r ON r.id=o.case_id AND r.agency_id=o.agency_id
+                JOIN shift s ON s.id=r.shift_id AND s.agency_id=r.agency_id
+                WHERE o.agency_id=? AND o.caregiver_id=? AND o.status<>'QUEUED' ORDER BY s.start_at,o.id
+                """, (rs, n) -> new InboxOffer(rs.getObject(1, UUID.class), rs.getString(2),
+                rs.getObject(3, OffsetDateTime.class), rs.getObject(4, OffsetDateTime.class), rs.getString(5),
+                rs.getString(6), rs.getString(7), rs.getObject(8, OffsetDateTime.class), rs.getString(9)), agency, caregiver);
+        return new State(descriptor, token, true, true, List.of(), shifts, List.of(), List.of(), user, personas, inbox);
     }
 
     private Case snapshot(String agency, Map<String, Object> row) {
@@ -252,6 +274,16 @@ class WorkspaceService {
                 List<RecoveryService.Candidate> candidates, List<Offer> offers, List<Event> events,
                 String briefing, List<AiService.Citation> citations) {}
     record Policy(UUID id, String title, int version, String status, String content) {}
+    record InboxOffer(UUID id, String clientName, OffsetDateTime startAt, OffsetDateTime endAt, String requiredSkill,
+                      String status, String replyText, OffsetDateTime deadlineAt, String caseStatus) {}
     record State(Agency agency, String csrfToken, boolean writable, boolean demoAvailable,
-                 List<Caregiver> caregivers, List<Shift> shifts, List<Case> cases, List<Policy> policies) {}
+                 List<Caregiver> caregivers, List<Shift> shifts, List<Case> cases, List<Policy> policies,
+                 AgencyMembers.Member principal, List<AgencyMembers.Member> demoPersonas, List<InboxOffer> inbox) {
+        State withAccess(AgencyMembers.Member member, List<AgencyMembers.Member> personas) {
+            List<Policy> visiblePolicies = member.role() == AgencyMembers.Role.ADMIN ? policies
+                    : policies.stream().filter(policy -> policy.status().equals("ACTIVE")).toList();
+            return new State(agency, csrfToken, writable, demoAvailable, caregivers, shifts, cases, visiblePolicies,
+                    member, personas, inbox);
+        }
+    }
 }
