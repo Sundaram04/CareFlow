@@ -1,0 +1,11 @@
+services:
+  api:
+    environment:
+      CAREFLOW_DEMO_ENABLED: "true"
+      CARE_WORKER_ENABLED: "true"
+      CARE_WORKER_POLL_MS: "2000"
+      CARE_DEMO_MAX_ACTIVE: ${CARE_DEMO_MAX_ACTIVE:-20}
+      CARE_COOKIE_SECURE: ${CARE_COOKIE_SECURE:-true}
+  web:
+    environment:
+      CARE_CADDY_CONFIG: /etc/caddy/Caddyfile.railway-interactive

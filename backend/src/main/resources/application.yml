@@ -45,6 +45,8 @@ management:
 careflow:
   demo:
     enabled: ${CAREFLOW_DEMO_ENABLED:true}
+    max-active: ${CARE_DEMO_MAX_ACTIVE:40}
   time-zone: ${CARE_SYSTEM_TIME_ZONE:America/Los_Angeles}
   worker:
     enabled: ${CARE_WORKER_ENABLED:true}
+    poll-ms: ${CARE_WORKER_POLL_MS:500}
