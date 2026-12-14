@@ -52,8 +52,7 @@ class DemoApi {
         HttpSession session = request.getSession();
         synchronized (session) {
             if (WorkspaceService.VIEWER_AGENCY.equals(agency(session))) {
-                String agency = "demo-" + UUID.randomUUID();
-                workspaces.seed(agency);
+                String agency = workspaces.startDemo();
                 request.changeSessionId();
                 session.setAttribute(AGENCY, agency);
             }
@@ -163,8 +162,9 @@ class DemoApi {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "The change conflicts with an existing record");
     }
 
-    private static String agency(HttpSession session) {
-        return session.getAttribute(AGENCY) instanceof String id ? id : WorkspaceService.VIEWER_AGENCY;
+    private String agency(HttpSession session) {
+        return session.getAttribute(AGENCY) instanceof String id && workspaces.activeDemo(id)
+                ? id : WorkspaceService.VIEWER_AGENCY;
     }
 
     private String coordinator(HttpSession session) {

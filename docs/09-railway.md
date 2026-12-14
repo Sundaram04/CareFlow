@@ -1,4 +1,32 @@
-# Railway read-only demo
+# Railway deployment
+
+## Interactive release
+
+Use the existing `web`, `api`, and `postgres` services. Railway terminates HTTPS at the existing `web` domain. Connect the `web` service to the repository root, and set its `RAILWAY_DOCKERFILE_PATH` to `/frontend/Dockerfile`. Connect the `api` service to the `backend` root directory so it finds `backend/Dockerfile`. Keep the existing private upstream, database reference variables and `PORT=8080`.
+
+Update the `web` service variable:
+
+```dotenv
+CARE_CADDY_CONFIG=/etc/caddy/Caddyfile.railway-interactive
+```
+
+Update the `api` service variables:
+
+```dotenv
+CAREFLOW_DEMO_ENABLED=true
+CARE_WORKER_ENABLED=true
+CARE_WORKER_POLL_MS=2000
+CARE_COOKIE_SECURE=true
+CARE_DEMO_MAX_ACTIVE=20
+CARE_CHAT_MODEL=none
+CARE_EMBEDDING_MODEL=none
+```
+
+Keep one API replica because guest sessions are stored in its memory. The browser session expires after 45 minutes of inactivity or can be lost when the API redeploys. The worker deletes expired fictional workspaces after four hours. The cap limits the number of workspaces that can exist at once. The shared sample stays read-only, and write routes require a private workspace cookie and its CSRF token. Background polling can keep the service awake and consume free usage credits.
+
+Deploy the updated images before switching the variables. Test the public workflow using **Start private demo** in two independent browser sessions. In one session, cancel a shift, collect simulated replies, and approve one replacement. Confirm the second workspace cannot see the first session's case. Verify `/healthz` and check that private metrics are unavailable. To revert, remove `CARE_CADDY_CONFIG` from `web` and set `CAREFLOW_DEMO_ENABLED` and `CARE_WORKER_ENABLED` to `false` in `api`, then redeploy. Existing migrations can remain in place.
+
+## Read-only release
 
 The Railway release uses three services. Only `web` gets a Railway-generated HTTPS domain. `api` and `postgres` communicate by private DNS. The production API variables disable writable demo sessions, the workflow worker, and external AI providers. On first start, the API creates a completed recovery and an escalation from fictional seed data. The public proxy serves the application, its health endpoint, and the read-only sample endpoint.
 
@@ -21,7 +49,7 @@ In Railway, confirm the workspace is on a no-charge plan or has verified trial c
 2. Create a Docker image service named `postgres` with `pgvector/pgvector:pg17`. Mount a volume at `/var/lib/postgresql/data`. Set `POSTGRES_DB=careflow` and `POSTGRES_USER=careflow`, and generate a fresh random `POSTGRES_PASSWORD` as a Railway service variable. Leave Public Networking empty, including TCP proxies.
 3. Create an empty service named `api`. Leave Public Networking empty. Set the variables below, then upload `backend` as the archive root so Railway can detect its Dockerfile at the root.
 4. Create an empty service named `web` and set its private upstream and port. Upload the project root. The web service selects its Dockerfile using `RAILWAY_DOCKERFILE_PATH`. The image starts with the read-only Caddy configuration by default.
-5. After both deployments are healthy, generate a Railway domain only for `web` and target port 8080. Railway terminates TLS. Check both `api` and `postgres` have no public domains or TCP proxies. [Railway domains](https://docs.railway.com/networking/domains/working-with-domains) · [Railway private networking](https://docs.railway.com/networking/private-networking)
+5. After both deployments are healthy, generate a Railway domain only for `web` and target port 8080. Railway terminates TLS. Check both `api` and `postgres` have no public domains or TCP proxies. [Railway domains](https://docs.railway.com/networking/domains/working-with-domains) � [Railway private networking](https://docs.railway.com/networking/private-networking)
 
 ### API service variables
 
@@ -61,11 +89,11 @@ railway domain list --service postgres
 railway tcp-proxy list --service postgres
 ```
 
-The last four commands should show no public endpoints. [Railway CLI uploads](https://docs.railway.com/cli/up) · [Railway TCP proxies](https://docs.railway.com/cli/tcp-proxy)
+The last four commands should show no public endpoints. [Railway CLI uploads](https://docs.railway.com/cli/up) � [Railway TCP proxies](https://docs.railway.com/cli/tcp-proxy)
 
 ## Verify the generated HTTPS URL
 
-Set `CAREFLOW_PUBLIC_URL` to the exact generated `https://…up.railway.app` origin and run the public smoke suite. It validates reachability, readiness, a completed fictional case, cited policy, blocked writes and hidden private endpoints. Open the same URL in a browser and click through the sample before sharing it externally.
+Set `CAREFLOW_PUBLIC_URL` to the exact generated `https://.up.railway.app` origin and run the public smoke suite. It validates reachability, readiness, a completed fictional case, cited policy, blocked writes and hidden private endpoints. Open the same URL in a browser and click through the sample before sharing it externally.
 
 ```sh
 node --test evaluation/public-demo.test.mjs

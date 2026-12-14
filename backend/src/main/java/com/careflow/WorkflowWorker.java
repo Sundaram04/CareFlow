@@ -15,10 +15,17 @@ class WorkflowWorker {
     private static final org.slf4j.Logger log = LoggerFactory.getLogger(WorkflowWorker.class);
     private final JdbcTemplate jdbc;
     private final RecoveryService recovery;
+    private final WorkspaceService workspaces;
 
-    WorkflowWorker(JdbcTemplate jdbc, RecoveryService recovery) {
+    WorkflowWorker(JdbcTemplate jdbc, RecoveryService recovery, WorkspaceService workspaces) {
         this.jdbc = jdbc;
         this.recovery = recovery;
+        this.workspaces = workspaces;
+    }
+
+    @Scheduled(fixedDelay = 60_000)
+    void cleanUpDemos() {
+        workspaces.deleteExpiredDemos();
     }
 
     @Scheduled(fixedDelayString = "${careflow.worker.poll-ms:500}")

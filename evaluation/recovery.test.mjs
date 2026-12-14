@@ -68,11 +68,15 @@ test('cancellation, delivery, simulated replies and concurrent coordinator appro
   assert.equal(final.status, 'ASSIGNED');
   assert.equal(final.events.filter(event => event.type === 'ASSIGNMENT_APPROVED').length, 1);
   assert.ok(final.assignedCaregiverId);
+  const afterApproval = await request('/demo/state');
+  assert.equal(afterApproval.shifts.find(item => item.id === shift.id).caregiverName,
+    afterApproval.caregivers.find(item => item.id === final.assignedCaregiverId).name);
 });
 
 test('agency boundaries, viewer restrictions and no-candidate escalation', async () => {
   const { request, state } = await workspace();
   const other = await workspace();
+  assert.notEqual(state.agency.id, other.state.agency.id);
   const viewer = await session();
   await viewer('/demo/state');
   const shift = state.shifts.find(item => item.clientName === 'Rosa Martinez');
@@ -82,6 +86,7 @@ test('agency boundaries, viewer restrictions and no-candidate escalation', async
   const recovery = opened.cases.find(item => item.shiftId === shift.id);
   assert.equal(recovery.status, 'ESCALATED');
   assert.ok(recovery.candidates.every(candidate => !candidate.eligible));
+  assert.ok(!(await other.request('/demo/state')).cases.some(item => item.id === recovery.id));
 });
 
 test('accepted offer becomes ineligible when availability changes before approval', async () => {

@@ -2,6 +2,7 @@ name: CareFlow CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -17,6 +18,11 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - run: mvn -B -ntp verify
         working-directory: backend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/target/careflow-backend-0.1.0.jar
+          if-no-files-found: error
 
   frontend:
     runs-on: ubuntu-latest
@@ -39,8 +45,13 @@ jobs:
     needs: [backend, frontend]
     env:
       POSTGRES_PASSWORD: ci-placeholder-not-used-in-production
+      CAREFLOW_ARTIFACT_STAGE: prebuilt
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/ci-artifact
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -60,3 +71,42 @@ jobs:
         run: docker compose logs db api worker web
       - if: always()
         run: docker compose down
+
+  railway-interactive:
+    runs-on: ubuntu-24.04
+    needs: [backend, frontend]
+    env:
+      POSTGRES_PASSWORD: ci-placeholder-not-used-in-production
+      CARE_COOKIE_SECURE: 'false'
+      CAREFLOW_URL: http://localhost:18089
+      CAREFLOW_ARTIFACT_STAGE: prebuilt
+      COMPOSE_FILE: compose.yaml:compose.railway.yaml:compose.railway-interactive.yaml
+      COMPOSE_PROJECT_NAME: careflow-railway-preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/ci-artifact
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: docker compose up -d --build --wait
+      - run: node --test evaluation/interactive-http.test.mjs evaluation/recovery.test.mjs
+      - name: Verify expired fictional workspaces are removed
+        run: |
+          docker compose exec -T db psql -U careflow -d careflow -v ON_ERROR_STOP=1 -c "UPDATE agency SET demo_expires_at = now() - interval '1 minute' WHERE demo_expires_at IS NOT NULL;"
+          for attempt in {1..24}; do
+            remaining=$(docker compose exec -T db psql -U careflow -d careflow -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM agency WHERE demo_expires_at IS NOT NULL;")
+            if [ "$remaining" = 0 ]; then
+              sample=$(docker compose exec -T db psql -U careflow -d careflow -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM agency WHERE id = 'sample';")
+              test "$sample" = 1
+              exit 0
+            fi
+            sleep 3
+          done
+          exit 1
+      - if: failure()
+        run: docker compose logs db api web
+      - if: always()
+        run: docker compose down -v

@@ -34,14 +34,59 @@ class WorkspaceService {
     private final AiService ai;
     private final RecoveryService recovery;
     private final String zone;
+    private final int maxActiveDemos;
 
     WorkspaceService(JdbcTemplate jdbc, PolicyKnowledgeService policies, AiService ai, RecoveryService recovery,
-                     @Value("${careflow.time-zone}") String zone) {
+                     @Value("${careflow.time-zone}") String zone,
+                     @Value("${careflow.demo.max-active}") int maxActiveDemos) {
         this.jdbc = jdbc;
         this.policies = policies;
         this.ai = ai;
         this.recovery = recovery;
         this.zone = ZoneId.of(zone).getId();
+        this.maxActiveDemos = maxActiveDemos;
+    }
+
+    @Transactional
+    public String startDemo() {
+        // Serialize the capacity check across API instances sharing the database.
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(?)", 630105177L);
+        int active = jdbc.queryForObject("SELECT count(*) FROM agency WHERE demo_expires_at > now()", Integer.class);
+        if (active >= maxActiveDemos) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "The demo is at capacity. Try again later.");
+        }
+        String agency = "demo-" + UUID.randomUUID();
+        seed(agency);
+        jdbc.update("UPDATE agency SET demo_expires_at=now() + interval '4 hours' WHERE id=?", agency);
+        return agency;
+    }
+
+    public boolean activeDemo(String agency) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM agency WHERE id=? AND
+                    (demo_expires_at > now() OR demo_expires_at IS NULL))
+                """, Boolean.class, agency));
+    }
+
+    @Transactional
+    public void deleteExpiredDemos() {
+        var expired = jdbc.queryForList("""
+                SELECT id FROM agency WHERE id LIKE 'demo-%' AND demo_expires_at <= now()
+                ORDER BY demo_expires_at LIMIT 10 FOR UPDATE SKIP LOCKED
+                """, String.class);
+        for (String agency : expired) {
+            jdbc.update("DELETE FROM simulated_delivery WHERE offer_id IN (SELECT id FROM outreach_offer WHERE agency_id=?)", agency);
+            jdbc.update("DELETE FROM inbound_event WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM audit_event WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM workflow_job WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM candidate_evaluation WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM outreach_offer WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM recovery_case WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM shift WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM caregiver WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM policy_document WHERE agency_id=?", agency);
+            jdbc.update("DELETE FROM agency WHERE id=?", agency);
+        }
     }
 
     @Transactional
