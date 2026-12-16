@@ -64,8 +64,8 @@ export const api = {
   revoke: (id: string) => request<Directory>('/members/' + id + '/revoke', 'POST'),
   cancel: (id: string) => workspace('/shifts/' + id + '/cancel', 'POST'),
   outreach: (id: string) => workspace('/cases/' + id + '/outreach', 'POST'),
-  respond: (id: string, text: string) =>
-    workspace('/offers/' + id + '/respond', 'POST', { text, eventId: crypto.randomUUID() }),
+  respond: (id: string, text: string, eventId: string) =>
+    workspace('/offers/' + id + '/respond', 'POST', { text, eventId }),
   approve: (id: string, caregiverId: string) =>
     workspace('/cases/' + id + '/approve', 'POST', { caregiverId }),
   escalate: (id: string) => workspace('/cases/' + id + '/escalate', 'POST'),

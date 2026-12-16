@@ -53,7 +53,7 @@ class RecoveryService {
     }
 
     @Transactional
-    public void outreach(String agency, UUID caseId) {
+    public void outreach(String agency, UUID caseId, UUID requestId) {
         lockAgency(agency);
         var recovery = recovery(agency, caseId);
         if (count("SELECT count(*) FROM workflow_job WHERE agency_id=? AND case_id=? AND job_type='OUTREACH'", agency, caseId) > 0) return;
@@ -72,9 +72,9 @@ class RecoveryService {
             return;
         }
         jdbc.update("""
-                INSERT INTO workflow_job(id,agency_id,case_id,job_type,state,due_at)
-                VALUES (?,?,?,'OUTREACH','QUEUED',now())
-                """, UUID.randomUUID(), agency, caseId);
+                INSERT INTO workflow_job(id,agency_id,case_id,job_type,state,due_at,correlation_id)
+                VALUES (?,?,?,'OUTREACH','QUEUED',now(),?)
+                """, UUID.randomUUID(), agency, caseId, requestId);
         transition(agency, caseId, "OUTREACH");
         audit(agency, caseId, "OUTREACH_QUEUED", "Fictional offers queued for delivery.", "Coordinator");
     }
@@ -142,49 +142,58 @@ class RecoveryService {
         audit(agency, caseId, "ASSIGNMENT_APPROVED", "Replacement approved for caregiver " + caregiverId + ".", actor);
     }
 
-    @Transactional
-    public void deliver(String agency, UUID jobId) {
-        lockAgency(agency);
+    @Transactional(timeoutString = "${careflow.worker.transaction-timeout-seconds:8}")
+    public DeliveryOutcome deliver(String agency, UUID jobId, int expectedAttempts) {
+        if (!lockJobAgency(agency)) return DeliveryOutcome.SKIPPED;
         var queue = jdbc.queryForList("""
-                SELECT * FROM workflow_job WHERE agency_id=? AND id=? AND state='QUEUED' AND due_at<=now()
-                """, agency, jobId);
-        if (queue.isEmpty()) return;
+                SELECT case_id FROM workflow_job
+                WHERE agency_id=? AND id=? AND state='QUEUED' AND attempts=? AND due_at<=now()
+                """, agency, jobId, expectedAttempts);
+        if (queue.isEmpty()) return DeliveryOutcome.SKIPPED;
         UUID caseId = (UUID) queue.getFirst().get("case_id");
         var recovery = recovery(agency, caseId);
+        DeliveryOutcome outcome = DeliveryOutcome.SKIPPED;
         if (!isClosed(recovery) && beforeDeadline(recovery)) {
             var offers = jdbc.queryForList("SELECT id FROM outreach_offer WHERE agency_id=? AND case_id=? AND status='QUEUED'", agency, caseId);
             for (var offer : offers) {
-                jdbc.update("INSERT INTO simulated_delivery(offer_id) VALUES (?) ON CONFLICT DO NOTHING", offer.get("id"));
+                int inserted = jdbc.update("INSERT INTO simulated_delivery(offer_id) VALUES (?) ON CONFLICT DO NOTHING", offer.get("id"));
                 jdbc.update("UPDATE outreach_offer SET status='DELIVERED' WHERE agency_id=? AND id=?", agency, offer.get("id"));
-                audit(agency, caseId, "OFFER_DELIVERED", "Fictional offer delivered: " + offer.get("id"), "Messaging simulator");
+                if (inserted == 1) {
+                    audit(agency, caseId, "OFFER_DELIVERED", "Fictional offer delivered: " + offer.get("id"), "Messaging simulator");
+                    outcome = DeliveryOutcome.DELIVERED;
+                }
             }
         } else if (!isClosed(recovery)) {
             escalate(agency, caseId, "The decision deadline has passed.");
         }
         jdbc.update("UPDATE workflow_job SET state='DONE', attempts=attempts+1 WHERE agency_id=? AND id=?", agency, jobId);
+        return outcome;
     }
 
-    @Transactional
-    public void recordDeliveryFailure(String agency, UUID jobId) {
-        lockAgency(agency);
-        var jobs = jdbc.queryForList("SELECT * FROM workflow_job WHERE agency_id=? AND id=? AND state='QUEUED'", agency, jobId);
-        if (jobs.isEmpty()) return;
-        var job = jobs.getFirst();
-        int attempts = (Integer) job.get("attempts") + 1;
-        UUID caseId = (UUID) job.get("case_id");
-        jdbc.update("""
+    @Transactional(timeoutString = "${careflow.worker.transaction-timeout-seconds:8}")
+    public DeliveryOutcome recordDeliveryFailure(String agency, UUID jobId, int expectedAttempts) {
+        if (!lockJobAgency(agency)) return DeliveryOutcome.SKIPPED;
+        int attempts = expectedAttempts + 1;
+        boolean terminal = attempts >= 3;
+        var jobs = jdbc.query("""
                 UPDATE workflow_job SET attempts=?,state=?,due_at=now()+(? * interval '1 second')
-                WHERE agency_id=? AND id=?
-                """, attempts, attempts >= 3 ? "FAILED" : "QUEUED", 1 << attempts, agency, jobId);
-        if (isClosed(recovery(agency, caseId))) return;
-        audit(agency, caseId, attempts >= 3 ? "DELIVERY_FAILED" : "DELIVERY_RETRY",
-                "Simulated delivery attempt " + attempts + " failed.", "Workflow worker");
-        if (attempts >= 3) transition(agency, caseId, "NEEDS_REVIEW");
+                WHERE agency_id=? AND id=? AND state='QUEUED' AND attempts=? AND due_at<=now()
+                RETURNING case_id
+                """, (rs, n) -> rs.getObject(1, UUID.class), attempts, terminal ? "FAILED" : "QUEUED",
+                terminal ? 0 : 1 << attempts, agency, jobId, expectedAttempts);
+        if (jobs.isEmpty()) return DeliveryOutcome.SKIPPED;
+        UUID caseId = jobs.getFirst();
+        if (!isClosed(recovery(agency, caseId))) {
+            audit(agency, caseId, terminal ? "DELIVERY_FAILED" : "DELIVERY_RETRY",
+                    "Simulated delivery attempt " + attempts + " failed.", "Workflow worker");
+            if (terminal) transition(agency, caseId, "NEEDS_REVIEW");
+        }
+        return terminal ? DeliveryOutcome.FAILED : DeliveryOutcome.RETRIED;
     }
 
-    @Transactional
+    @Transactional(timeoutString = "${careflow.worker.transaction-timeout-seconds:8}")
     public void expire(String agency, UUID caseId) {
-        lockAgency(agency);
+        if (!lockJobAgency(agency)) return;
         var recovery = recovery(agency, caseId);
         if (!isClosed(recovery) && !beforeDeadline(recovery)) escalate(agency, caseId, "The decision deadline has passed.");
     }
@@ -260,6 +269,10 @@ class RecoveryService {
         row("SELECT id FROM agency WHERE id=? FOR UPDATE", agency);
     }
 
+    private boolean lockJobAgency(String agency) {
+        return !jdbc.queryForList("SELECT id FROM agency WHERE id=? FOR UPDATE", agency).isEmpty();
+    }
+
     private Map<String, Object> recovery(String agency, UUID caseId) {
         return row("SELECT * FROM recovery_case WHERE agency_id=? AND id=?", agency, caseId);
     }
@@ -296,4 +309,5 @@ class RecoveryService {
     }
 
     record Candidate(UUID caregiverId, String name, boolean eligible, int score, List<String> reasons) {}
+    enum DeliveryOutcome { SKIPPED, DELIVERED, RETRIED, FAILED }
 }

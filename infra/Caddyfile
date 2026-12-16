@@ -10,8 +10,12 @@
         reverse_proxy api:8080
     }
     handle /healthz {
-        rewrite * /actuator/health
+        rewrite * /actuator/health/readiness
         reverse_proxy api:8080
+    }
+    @private path /api /actuator /actuator/*
+    handle @private {
+        respond 404
     }
     handle {
         root * /srv

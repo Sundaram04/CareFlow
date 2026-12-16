@@ -11,17 +11,22 @@ import jakarta.validation.constraints.*;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1")
 class DemoApi {
+    private static final Logger log = LoggerFactory.getLogger(DemoApi.class);
     private static final String MEMBER = "careflow.member";
     private static final String DEMO_OWNER = "careflow.demoOwner";
     private final WorkspaceService workspaces;
@@ -144,8 +149,10 @@ class DemoApi {
     }
 
     @PostMapping("/cases/{id}/outreach")
-    WorkspaceService.State outreach(HttpSession session, CsrfToken csrf, @PathVariable UUID id) {
-        recovery.outreach(coordinator(session), id);
+    WorkspaceService.State outreach(HttpSession session, CsrfToken csrf, @PathVariable UUID id,
+                                    @RequestAttribute(RequestCorrelationFilter.REQUEST_ID) UUID requestId) {
+        recovery.outreach(coordinator(session), id, requestId);
+        log.info("Outreach request handled caseId={}", id);
         return state(session, csrf);
     }
 
@@ -239,6 +246,12 @@ class DemoApi {
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail conflict() {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "The change conflicts with an existing record");
+    }
+
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
+    ProblemDetail databaseFailure(RuntimeException error) {
+        log.atWarn().addKeyValue("errorType", error.getClass().getSimpleName()).log("Database operation failed");
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "The workspace is temporarily unavailable");
     }
 
     private Member principal(HttpSession session) {

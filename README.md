@@ -26,6 +26,7 @@ The demo creator can preview the seeded roles in the workspace they started. Inv
 7. [Four-engineer delivery model](docs/07-team-workstreams.md): hypothetical roles, ownership, and review handoffs.
 8. [Deployment runbook](docs/08-deployment-runbook.md): local run, public release prerequisites, and rollback.
 9. [Railway deployment](docs/09-railway.md): interactive public demo, private networking, and HTTPS verification.
+10. [Application operations](docs/10-application-operations.md): independent worker and API health, queue metrics, correlated logs, and reproducible recovery drills.
 
 ## Product goal
 

@@ -12,6 +12,7 @@ Start the local Compose stack. Set `CAREFLOW_URL` to target a separate interacti
 | `node --test evaluation/interactive-http.test.mjs` | Interactive proxy, health, CSRF protection, and blocked private metrics. Defaults to the Railway preview on port 18089. |
 | `node --test evaluation/public-demo.test.mjs` | Optional read-only release, cited sample and blocked writes. Use its own preview or set `CAREFLOW_PUBLIC_URL`. |
 | `node evaluation/worker-restart.mjs` | Recovery of queued work and overdue cases across a worker restart. Use an isolated local stack. |
+| `node evaluation/worker-reliability.mjs` | PostgreSQL lock timeout, hard kill during delivery, outage recovery, protected metrics, retry exhaustion and two-worker consistency. Requires a fresh `careflow-drill-*` Compose project. See the [incident instructions](../docs/10-application-operations.md#incident-verification). |
 | `npx playwright test` inside `frontend` | Role handoffs, schedule update, and admin invitation and revocation across separate browser sessions. |
 
 ## AI fixtures

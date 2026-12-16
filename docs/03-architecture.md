@@ -22,8 +22,8 @@ The initial deployment target is a small container host with Docker Compose and 
 
 - **App shell:** routes, authentication state, agency context, navigation, permission-aware controls.
 - **Feature areas:** dashboard, shifts, recovery cases, caregivers, outreach simulator, audit and operations.
-- **Data access:** typed REST client and TanStack Query; server state is not duplicated into a global store.
-- **Forms and UI:** React Hook Form, Zod, reusable accessible components, responsive layout.
+- **Data access:** typed REST client and periodic refresh for writable workspaces.
+- **Forms and UI:** React components, browser form controls, and server-side validation.
 - **Verification:** Vitest for pure UI logic and Playwright for critical journeys.
 
 Frontend controls improve usability but do not replace server authorization. UI displays agency time zone and never silently substitutes browser time for stored UTC values.
@@ -53,11 +53,11 @@ The session stores a member ID. The API reloads role and account status before e
 
 ## 5. Durable workflow and consistency
 
-- API transactions persist the cancellation, case, audit event, and work item together.
-- Workers claim due jobs with database locking, a lease, and bounded retries. A crashed worker's lease can expire and be reclaimed.
-- External calls use stable idempotency keys. An outbox record ties a committed state change to outbound work so a process crash does not lose it.
-- Approval rechecks case version, eligibility, and overlap inside one transaction. A database constraint is the final guard against duplicate assignment.
-- Provider adapters return explicit success, retryable failure, or terminal failure; the audit trail records outcomes without logging sensitive message content unnecessarily.
+- The cancellation transaction stores the case and its audit events. A separate outreach transaction stores the offers, audit event, and pending job.
+- Workers select due jobs and recheck the expected attempt while locking the agency row. Simulated delivery, offer status, the delivery audit event, and the job outcome commit together. A killed worker loses the transaction, and the queued job can be picked up again.
+- PostgreSQL transaction and connection errors leave the job's attempt budget intact. A job-specific failure rolls back delivery, then conditionally records a retry or terminal failure. A third failed attempt puts an open case into review.
+- Approval rechecks current case status, eligibility, and overlap inside one transaction. A database exclusion constraint protects against overlapping assignments.
+- Delivery stays in PostgreSQL. The `lease_until` column is unused. An external side effect would require a separate delivery design with downstream idempotency.
 
 ## 6. AI boundary
 
@@ -74,6 +74,6 @@ Spring AI's RAG abstractions may be used behind a service boundary, but tenancy 
 
 ## 7. Security and operations
 
-Spring Security uses server-side sessions with secure HTTP-only cookies, CSRF protection for browser mutations, agency-scoped authorization on every read/write, and short-lived simulator tokens for caregiver responses. Secrets are environment supplied. Logs use correlation IDs and avoid real personal data. Spring Boot Actuator/Micrometer expose health and workflow metrics without public access to sensitive endpoints.
+Spring Security uses server-side sessions with HTTP-only cookies, secure cookies in hosted configurations, and CSRF protection for browser mutations. Caregiver replies are routed through the signed-in caregiver's inbox. Agency roles and ownership are enforced by the API and its queries. Spring Boot Actuator provides independent API and worker health, while a private credential gates Micrometer diagnostics. Operational logs carry the enqueue request ID into worker delivery. See [application operations](10-application-operations.md) for probe semantics, metrics, and recovery drills.
 
-CI runs formatting, build, unit, integration, and browser checks. Deployment uses pinned container images, HTTPS, automated restart, PostgreSQL backup/restore instructions, and a documented rollback. The initial demo uses fictional data only and makes no HIPAA certification claim.
+CI runs backend verification, frontend tests and build, Docker-based HTTP checks, worker fault drills, and browser checks. The deployment runbook covers HTTPS, container startup, PostgreSQL backup/restore, and rollback. The demo uses fictional data.

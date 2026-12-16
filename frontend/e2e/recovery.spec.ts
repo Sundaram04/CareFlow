@@ -22,12 +22,20 @@ test('caregivers respond to their own offers and the coordinator approves the re
   await expect(page.getByText('Declined', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Reply', exact: true }).click();
   await page.getByLabel('Reply text').fill('Yes, I can cover this shift.');
+  await page.route('**/api/v1/offers/*/respond', async route => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    await route.abort();
+  }, { times: 1 });
+  await page.getByRole('button', { name: 'Send demo reply' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
   await page.getByRole('button', { name: 'Send demo reply' }).click();
   await expect(page.getByText('Accepted', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   await personas.selectOption({ label: 'Coordinator · Demo Coordinator' });
   const jordan = page.locator('.candidate').filter({ hasText: 'Jordan Lee' });
   await expect(jordan.getByText('Accepted', { exact: true })).toBeVisible();
+  await expect(page.getByText('Reply recorded', { exact: true })).toHaveCount(2);
   await expect(page.getByText(/operations policy.*v1.*Approval/)).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: 'Recovery cases', exact: false }).first().click();

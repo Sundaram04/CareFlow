@@ -116,11 +116,11 @@ class WorkspaceService {
         recovery.cancel(agency, shiftId);
         UUID caseId = jdbc.queryForObject("SELECT id FROM recovery_case WHERE agency_id=? AND shift_id=?",
                 UUID.class, agency, shiftId);
-        recovery.outreach(agency, caseId);
+        recovery.outreach(agency, caseId, null);
         UUID jobId = jdbc.queryForObject(
                 "SELECT id FROM workflow_job WHERE agency_id=? AND case_id=? AND job_type='OUTREACH'",
                 UUID.class, agency, caseId);
-        recovery.deliver(agency, jobId);
+        recovery.deliver(agency, jobId, 0);
         recovery.respond(agency, sampleOffer(agency, caseId, "Sam Rivera"),
                 "Sorry, I can't take this shift.", "sample-decline");
         recovery.respond(agency, sampleOffer(agency, caseId, "Jordan Lee"),

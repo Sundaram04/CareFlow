@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const origin = new URL(process.env.CAREFLOW_PUBLIC_URL || 'http://localhost:18089');
+const origin = new URL(process.env.CAREFLOW_PUBLIC_URL || process.env.CAREFLOW_PREVIEW_URL || 'http://localhost:18089');
 if (process.env.CAREFLOW_PUBLIC_URL) {
   assert.equal(origin.protocol, 'https:');
   assert.ok(origin.hostname.endsWith('.up.railway.app'), 'Expected a Railway-generated domain');

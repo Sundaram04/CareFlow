@@ -46,6 +46,8 @@ jobs:
     env:
       POSTGRES_PASSWORD: ci-placeholder-not-used-in-production
       CAREFLOW_ARTIFACT_STAGE: prebuilt
+      COMPOSE_PROJECT_NAME: careflow-drill-ci
+      CARE_METRICS_TOKEN: ci-only-fictional-metrics-token-for-drill
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -61,6 +63,7 @@ jobs:
       - run: docker compose up -d --build --wait
       - run: node --test evaluation/recovery.test.mjs
       - run: node evaluation/worker-restart.mjs
+      - run: node evaluation/worker-reliability.mjs
       - run: npm ci
         working-directory: frontend
       - run: npx playwright install --with-deps chromium

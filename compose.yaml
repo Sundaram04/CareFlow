@@ -1,8 +1,16 @@
 name: careflow
 
+x-container-logging: &container-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-backend: &backend
   image: careflow-backend:local
   restart: unless-stopped
+  stop_grace_period: 35s
+  logging: *container-logging
   environment: &backend-env
     SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-careflow}
     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-careflow}
@@ -14,11 +22,13 @@ x-backend: &backend
     CARE_COOKIE_SECURE: ${CARE_COOKIE_SECURE:-false}
     CAREFLOW_DEMO_ENABLED: ${CAREFLOW_DEMO_ENABLED:-true}
     CARE_WORKER_ENABLED: "false"
+    CARE_SERVICE_NAME: careflow-api
+    CARE_METRICS_TOKEN: ${CARE_METRICS_TOKEN:-}
   depends_on:
     db:
       condition: service_healthy
   healthcheck:
-    test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+    test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
     interval: 4s
     timeout: 3s
     retries: 20
@@ -29,6 +39,7 @@ services:
   db:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
+    logging: *container-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-careflow}
       POSTGRES_USER: ${POSTGRES_USER:-careflow}
@@ -55,6 +66,13 @@ services:
     environment:
       <<: *backend-env
       CARE_WORKER_ENABLED: "true"
+      CARE_SERVICE_NAME: careflow-worker
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/worker"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
     depends_on:
       api:
         condition: service_healthy
@@ -64,6 +82,7 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
     restart: unless-stopped
+    logging: *container-logging
     environment:
       CARE_CADDY_CONFIG: /etc/caddy/Caddyfile
     ports:

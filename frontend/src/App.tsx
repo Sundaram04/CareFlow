@@ -154,7 +154,7 @@ export default function App() {
         <button aria-label="Refresh data" onClick={() => void load()}><RefreshCw size={18} /></button>
       </div></header>
       <main>
-        {error && <div className="alert" role="alert">{error}<button onClick={() => void load()}>Refresh</button></div>}
+        {error && !replyTo && <div className="alert" role="alert">{error}<button onClick={() => void load()}>Refresh</button></div>}
         {notice && <div className="notice" role="status"><CheckCircle2 size={17} />{notice}
           <button onClick={() => setNotice('')} aria-label="Dismiss"><X size={16} /></button></div>}
         {!data && !error && <div className="loading"><RefreshCw size={25} />Loading agency workspace…</div>}
@@ -278,8 +278,8 @@ export default function App() {
       <footer className="main-footer">CareFlow · Fictional portfolio demonstration</footer>
     </div>
     {menu && <button className="scrim" onClick={() => setMenu(false)} aria-label="Close navigation" />}
-    {replyTo && <ReplyDialog offer={replyTo} close={() => setReplyTo(undefined)} busy={busy} send={async text => {
-      if (await run(() => api.respond(replyTo.id, text), 'Demo reply recorded.')) setReplyTo(undefined);
+    {replyTo && <ReplyDialog key={replyTo.id} offer={replyTo} error={error} close={() => setReplyTo(undefined)} busy={busy} send={async (text, eventId) => {
+      if (await run(() => api.respond(replyTo.id, text, eventId), 'Demo reply recorded.')) setReplyTo(undefined);
     }} />}
   </div>;
 }
@@ -375,18 +375,28 @@ function PolicyCitation({ item, viewPolicy }: { item: Citation; viewPolicy: (id:
   </details>;
 }
 
-function ReplyDialog({ offer, close, busy, send }: {
-  offer: Pick<Offer, 'id' | 'caregiverName'>; close: () => void; busy: boolean; send: (text: string) => Promise<void>;
+function ReplyDialog({ offer, error, close, busy, send }: {
+  offer: Pick<Offer, 'id' | 'caregiverName'>; error: string; close: () => void; busy: boolean;
+  send: (text: string, eventId: string) => Promise<void>;
 }) {
   const [text, setText] = useState('');
+  const submission = useRef<{ text: string; eventId: string }>(undefined);
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const reply = text.trim();
+    if (busy || !reply) return;
+    if (submission.current?.text !== reply) submission.current = { text: reply, eventId: crypto.randomUUID() };
+    void send(reply, submission.current.eventId);
+  }
   return <dialog className="modal reply-dialog" ref={element => { if (element && !element.open) element.showModal(); }}
     aria-labelledby="reply-title" onCancel={close}>
     <button className="modal-close" type="button" aria-label="Close" onClick={close}><X size={19} /></button>
     <span className="modal-icon"><MessageCircle size={22} /></span><h2 id="reply-title">Simulate caregiver reply</h2>
     <p>Reply as {offer.caregiverName}. No message will leave the demo.</p>
-    <form onSubmit={event => { event.preventDefault(); void send(text.trim()); }}>
+    <form onSubmit={submit}>
       <label htmlFor="reply-text">Reply text</label><textarea id="reply-text" maxLength={1000} required value={text}
         onChange={event => setText(event.target.value)} placeholder="Yes, I can cover this shift." />
+      {error && <div className="alert" role="alert">{error}</div>}
       <div className="modal-buttons"><button type="button" onClick={close}>Cancel</button>
         <button className="primary" disabled={!text.trim() || busy}>Send demo reply</button></div>
     </form>
